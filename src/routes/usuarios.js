@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import bcrypt from 'bcryptjs';
 import { pool } from '../config/db.js';
 import { autenticar, exigirRol } from './auth.js';
 
@@ -19,6 +20,48 @@ router.get('/', autenticar, exigirRol('admin'), async (_req, res) => {
   } catch (error) {
     console.error('Error al listar usuarios:', error.message);
     res.status(500).json({ error: 'No se pudieron consultar los usuarios' });
+  }
+});
+
+// Crear un usuario con el rol que se elija (solo admin). El registro público siempre crea clientes.
+router.post('/', autenticar, exigirRol('admin'), async (req, res) => {
+  const nombre = String(req.body?.nombre ?? '').trim();
+  const email = String(req.body?.email ?? '').trim().toLowerCase();
+  const password = String(req.body?.password ?? '');
+  const rol = String(req.body?.rol ?? 'cliente');
+  const bytesPassword = Buffer.byteLength(password, 'utf8');
+
+  if (
+    !nombre ||
+    nombre.length > 120 ||
+    email.length > 254 ||
+    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
+    bytesPassword < 8 ||
+    bytesPassword > 72 ||
+    !ROLES.includes(rol)
+  ) {
+    return res.status(400).json({
+      error: 'Revisa nombre, correo, rol y contraseña. La contraseña debe tener entre 8 y 72 bytes.',
+    });
+  }
+
+  try {
+    const passwordHash = await bcrypt.hash(password, 12);
+    const resultado = await pool.query(
+      `INSERT INTO public.usuarios (nombre, email, password_hash, rol)
+       VALUES ($1, $2, $3, $4)
+       RETURNING ${COLUMNAS}`,
+      [nombre, email, passwordHash, rol],
+    );
+
+    return res.status(201).json({ usuario: resultado.rows[0] });
+  } catch (error) {
+    if (error.code === '23505') {
+      return res.status(409).json({ error: 'Ya existe un usuario con ese correo' });
+    }
+
+    console.error('Error al crear usuario:', error.message);
+    return res.status(500).json({ error: 'No se pudo crear el usuario' });
   }
 });
 

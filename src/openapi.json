@@ -947,6 +947,80 @@
             "$ref": "#/components/responses/InternalError"
           }
         }
+      },
+      "post": {
+        "tags": [
+          "Usuarios"
+        ],
+        "summary": "Crear un usuario con rol",
+        "description": "Solo administradores. A diferencia del registro público (que siempre crea clientes), aquí se elige el rol: cliente, vendedor o admin. La contraseña no se devuelve.",
+        "operationId": "postApiV1Usuarios",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UsuarioCrear"
+              },
+              "example": {
+                "nombre": "Valentina Rojas",
+                "email": "valentina@example.test",
+                "password": "example-not-real",
+                "rol": "vendedor"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Usuario creado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "usuario": {
+                      "$ref": "#/components/schemas/UsuarioDetalle"
+                    }
+                  },
+                  "required": [
+                    "usuario"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "description": "Ya existe un usuario con ese correo",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "Ya existe un usuario con ese correo"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
       }
     },
     "/api/v1/usuarios/{id}": {
@@ -1822,6 +1896,40 @@
           },
           "activo": {
             "type": "boolean"
+          }
+        }
+      },
+      "UsuarioCrear": {
+        "type": "object",
+        "required": [
+          "nombre",
+          "email",
+          "password",
+          "rol"
+        ],
+        "properties": {
+          "nombre": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "email": {
+            "type": "string",
+            "format": "email",
+            "maxLength": 254
+          },
+          "password": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 72,
+            "description": "Entre 8 y 72 bytes. Se guarda solo como hash bcrypt."
+          },
+          "rol": {
+            "type": "string",
+            "enum": [
+              "cliente",
+              "vendedor",
+              "admin"
+            ]
           }
         }
       }
