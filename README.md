@@ -1,12 +1,12 @@
 # AudioMax / Sonido Vivo — Backend
 
-Backend REST para el proyecto académico **Sonido Vivo (AudioMax)** de DSY1104, Desarrollo Fullstack II, 2026. El alcance cubre catálogo, cuentas de cliente, autenticación JWT, compras con control transaccional de stock, historial propio y herramientas administrativas de productos y pedidos.
+Backend REST para el proyecto académico **Sonido Vivo (AudioMax)** de DSY1104, Desarrollo Fullstack II, 2026. El alcance cubre catálogo, cuentas con tres roles (`cliente`, `vendedor`, `admin`), autenticación JWT, compras con control transaccional de stock, historial y detalle de pedidos, y herramientas administrativas de productos, inventario, pedidos y usuarios.
 
 **Equipo:** Los Androides — Cristóbal Aguilera, Franco Fuentealba Arce y Aaron Hernández.
 **Sección:** 005D
 **Frontend:** [FullstackReact](https://github.com/FrancoFuentealba/FullstackReact).
 **Repositorio backend:** [sonidovivo-backend](https://github.com/aaronhernandez2006/sonidovivo-backend).
-**Enlace Drive:** [https://drive.google.com/drive/folders/1_5g77gu0gb3D_mR7W476sDRTItrswFoy?usp=drive_link]
+**Documentos (ERS, ERD, manual, integración):** [carpeta Drive](https://drive.google.com/drive/folders/1_5g77gu0gb3D_mR7W476sDRTItrswFoy?usp=drive_link)
 
 ## Arquitectura y decisiones
 
@@ -65,11 +65,11 @@ erDiagram
     }
 ```
 
-Las restricciones de negocio conocidas incluyen email normalizado y único, rol `cliente` o `admin`, stock no negativo, descuento entre 0 y 100, cantidad de línea mayor que cero y precio unitario no negativo. `subtotal_clp` lo calcula PostgreSQL como columna generada almacenada. El borrado administrativo de un producto es lógico (`activo=false`) para conservar referencias históricas. Durante el checkout la API rechaza códigos repetidos en una misma solicitud, valida cantidades, bloquea filas de producto para evitar sobreventa y revierte la transacción si algún producto no está disponible o no tiene stock suficiente.
+Las restricciones de negocio conocidas incluyen email normalizado y único, rol `cliente`, `vendedor` o `admin`, stock no negativo, descuento entre 0 y 100, cantidad de línea mayor que cero y precio unitario no negativo. `subtotal_clp` lo calcula PostgreSQL como columna generada almacenada. El borrado administrativo de un producto es lógico (`activo=false`) para conservar referencias históricas. Durante el checkout la API rechaza códigos repetidos en una misma solicitud, valida cantidades, bloquea filas de producto para evitar sobreventa y revierte la transacción si algún producto no está disponible o no tiene stock suficiente.
 
-**Confirmado contra RDS el 18-11-2026:** `pedidos.id` es `bigint`; `usuario_id` es `bigint` y referencia `usuarios(id)` con `ON DELETE RESTRICT`; `fecha` es `timestamptz` con `DEFAULT now()`; `estado` es `varchar(20)` limitado a `preparacion`, `despachado` o `entregado`; `total_clp` es `bigint` no negativo. Existe un índice por `(usuario_id, fecha DESC)`. En `detalle_pedido`, la clave primaria compuesta es `(pedido_id, producto_codigo)` y ambas columnas también son llaves foráneas. `pedido_id` referencia `pedidos(id)` con `ON DELETE CASCADE`; `producto_codigo` referencia `productos(codigo)` con `ON DELETE RESTRICT`. `subtotal_clp` es `bigint GENERATED ALWAYS ... STORED`. Estos campos y relaciones ya están reflejados en el ERD. [https://drive.google.com/drive/folders/1_5g77gu0gb3D_mR7W476sDRTItrswFoy?]
+**Confirmado contra RDS el 18-11-2026:** `pedidos.id` es `bigint`; `usuario_id` es `bigint` y referencia `usuarios(id)` con `ON DELETE RESTRICT`; `fecha` es `timestamptz` con `DEFAULT now()`; `estado` es `varchar(20)` limitado a `preparacion`, `despachado` o `entregado`; `total_clp` es `bigint` no negativo. Existe un índice por `(usuario_id, fecha DESC)`. En `detalle_pedido`, la clave primaria compuesta es `(pedido_id, producto_codigo)` y ambas columnas también son llaves foráneas. `pedido_id` referencia `pedidos(id)` con `ON DELETE CASCADE`; `producto_codigo` referencia `productos(codigo)` con `ON DELETE RESTRICT`. `subtotal_clp` es `bigint GENERATED ALWAYS ... STORED`. Estos campos y relaciones ya están reflejados en el ERD.
 
-El catálogo inicial de diez productos se cargó en RDS. La carga fue manual y aún no hay un script de semillas versionado. El esquema también fue creado en RDS durante el trabajo; falta versionar una migración reproducible sin datos secretos.
+El catálogo inicial de diez productos se cargó en RDS. El esquema y el catálogo están versionados en [`db/schema.sql`](db/schema.sql) y [`db/seed.sql`](db/seed.sql); no contienen usuarios ni contraseñas.
 
 ## Contratos REST y pantallas
 
@@ -77,36 +77,48 @@ La especificación viva sigue el formato OpenAPI, un contrato estándar para des
 
 Rutas actualmente implementadas en el código:
 
-| Método y ruta | Acceso | Uso en la interfaz y resultado |
+Todas las rutas viven bajo `/api/v1`; los alias antiguos `/api/...` siguen respondiendo por compatibilidad.
+
+| Método y ruta | Acceso | Uso y resultado |
 |---|---|---|
-| `GET /api/health` | Público | Comprobar disponibilidad del backend. |
-| `GET /api/db-check` | Público en la implementación actual | Diagnóstico básico de conexión PostgreSQL; revisar su exposición antes de producción. |
-| `GET /api/productos` | Público | Catálogo, detalle, búsqueda, categorías y ofertas; devuelve solo productos activos. |
-| `POST /api/productos` | Admin | Crear producto; `201`, `400`, `401`, `403`, `409`. |
-| `PUT /api/productos/{codigo}` | Admin | Actualizar campos de producto; `200`, `400`, `401`, `403`, `404`. |
-| `DELETE /api/productos/{codigo}` | Admin | Retirar producto lógicamente; `200`, `401`, `403`, `404`. |
-| `POST /api/auth/register` | Público | Registrar cliente. El rol inicial se asigna en servidor. Devuelve `201`; entrada inválida `400`; duplicado `409`. |
-| `POST /api/auth/login` | Público | Verifica bcrypt y emite JWT; devuelve `200`, credenciales incorrectas `401`. |
-| `GET /api/auth/me` | JWT válido | Obtener el perfil del usuario autenticado. |
-| `POST /api/pedidos` | JWT válido | Checkout; el cliente envía dirección y códigos/cantidades. La API calcula precios/total y actualiza stock; devuelve `201` o `409` si no hay disponibilidad. |
-| `GET /api/pedidos/mios` | JWT válido | Pantalla “Mis pedidos”; el usuario se deriva del token, no de un id del navegador. |
-| `GET /api/pedidos/admin` | Admin | Panel de administración de pedidos. |
-| `PATCH /api/pedidos/{id}/estado` | Admin | Cambiar el estado a `preparacion`, `despachado` o `entregado`. |
+| `GET /api/v1/health` | Público | Disponibilidad del backend. |
+| `GET /api/v1/db-check` | Público (actual) | Diagnóstico de conexión PostgreSQL; revisar su exposición antes de producción. |
+| `GET /api/v1/productos` | Público | Catálogo, detalle, búsqueda, categorías y ofertas; solo productos activos. |
+| `POST /api/v1/productos` | Admin | Crear producto; `201`, `400`, `401`, `403`, `409`. |
+| `PUT /api/v1/productos/{codigo}` | Admin | Actualizar producto; `200`, `400`, `401`, `403`, `404`. |
+| `PATCH /api/v1/productos/{codigo}/stock` | Admin, vendedor | Ajustar inventario. |
+| `DELETE /api/v1/productos/{codigo}` | Admin | Retiro lógico; `200`, `401`, `403`, `404`. |
+| `POST /api/v1/auth/register` | Público | Registrar cliente (rol asignado en servidor); `201`, `400`, `409`. |
+| `POST /api/v1/auth/login` | Público | Verifica bcrypt y emite JWT; `200`, `401`. |
+| `GET /api/v1/auth/me` | JWT válido | Perfil del usuario autenticado. |
+| `GET /api/v1/usuarios` | Admin | Listar usuarios (sin `password_hash`). |
+| `POST /api/v1/usuarios` | Admin | Crear usuario con rol; `201`, `400`, `401`, `403`, `409` (correo duplicado). |
+| `GET /api/v1/usuarios/{id}` | Admin o dueño | Admin ve cualquiera; el resto solo su cuenta (`403`). |
+| `PATCH /api/v1/usuarios/{id}` | Admin o dueño | Nombre/correo; rol y `activo` solo admin. |
+| `DELETE /api/v1/usuarios/{id}` | Admin | Desactivación lógica; no permite auto-desactivarse (`400`). |
+| `POST /api/v1/pedidos` | JWT válido | Checkout transaccional; `201` o `409` si no hay stock. |
+| `GET /api/v1/pedidos/mios` | JWT válido | “Mis pedidos”; usuario derivado del token. |
+| `GET /api/v1/pedidos/admin` | Admin, vendedor | Panel de pedidos. |
+| `GET /api/v1/pedidos/{id}` | Dueño, admin, vendedor | Detalle con líneas; `400`, `403` (pedido ajeno), `404`. |
+| `PATCH /api/v1/pedidos/{id}/estado` | Admin, vendedor | Cambiar estado a `preparacion`, `despachado` o `entregado`. |
 
-Los recursos protegidos devuelven `401` si falta el token o no es válido y `403` cuando el usuario autenticado no tiene rol suficiente. Las respuestas nunca incluyen `password_hash`. El checkout asigna el pedido al usuario del JWT, no acepta `usuario_id` del cliente. `GET /api/pedidos/mios` filtra por ese mismo usuario, lo que impide consultar pedidos de otra persona cambiando un identificador en la URL.
+**Permisos por rol:** `cliente` compra y consulta sus pedidos; `vendedor` gestiona pedidos e inventario; `admin` además administra productos y usuarios.
 
-**Swagger desplegado (EC2, la IP pública cambia al reiniciar el laboratorio; vigente el día de la presentación):** `http://35.153.166.136:3000/api/docs`  
-**Contrato OpenAPI JSON:** `http://35.153.166.136:3000/api/openapi.json`
+Los recursos protegidos devuelven `401` si falta el token o no es válido y `403` cuando el usuario autenticado no tiene rol suficiente. Las respuestas nunca incluyen `password_hash`. El checkout asigna el pedido al usuario del JWT, no acepta `usuario_id` del cliente. `GET /api/v1/pedidos/mios` filtra por ese mismo usuario, lo que impide consultar pedidos de otra persona cambiando un identificador en la URL.
+
+**Swagger desplegado (EC2; la IP pública cambia al reiniciar el laboratorio):** `http://<IP-pública-backend>:3000/api/docs`  
+**Contrato OpenAPI JSON:** `http://<IP-pública-backend>:3000/api/openapi.json`  
+IP vigente el día de la presentación: `__________` (completar antes de entregar).
 
 ## Registro, sesión y seguridad
 
-El registro normaliza el correo y asigna el rol `cliente` dentro del backend; no acepta que una persona se eleve a administradora mediante el formulario. El rol administrativo debe asignarse por un procedimiento controlado del equipo, directamente en la base con acceso restringido; aún no existe una ruta pública para cambiar roles.
+El registro normaliza el correo y asigna el rol `cliente` dentro del backend; no acepta que una persona se eleve a administradora mediante el formulario. El rol administrativo debe asignarse por un procedimiento controlado del equipo, directamente en la base con acceso restringido; el rol puede asignarse al crear un usuario (`POST /api/v1/usuarios`) o cambiarse con `PATCH /api/v1/usuarios/{id}`, ambas solo para `admin`. La primera cuenta admin se provisiona directamente en la base.
 
 Las contraseñas se guardan con `bcryptjs`, usando factor de costo 12 y un límite de 8 a 72 bytes UTF-8. bcrypt incorpora sal en su formato de hash. OWASP prefiere Argon2id para sistemas nuevos; cuando se mantiene bcrypt, recomienda factor de trabajo al menos 10 y respetar su límite de entrada de 72 bytes. Se eligió bcryptjs para esta implementación JavaScript existente y el factor 12 supera ese mínimo, aunque debe medirse el costo en la instancia de despliegue y reevaluarse Argon2id antes de un uso real [1].
 
-El servidor emite JWT HS256 con `sub` (id de usuario), `iss` (`audiomax-api`), `aud` (`audiomax-frontend`) y expiración configurada por `JWT_EXPIRES_IN` (por defecto `1h`). El backend limita algoritmos aceptados a HS256 y valida firma, emisor, destinatario y vencimiento. El JWT no cifra su contenido: no se incluyen contraseñas ni hashes. El frontend guarda el token solo en memoria; al recargar, la persona debe iniciar sesión de nuevo. Cerrar sesión borra la copia en memoria, pero no revoca una copia ya emitida; el token sigue siendo válido hasta `exp`, salvo que la cuenta se desactive, porque el middleware consulta la cuenta activa en cada solicitud. OWASP recomienda HTTPS, comprobación de claims del JWT y autorización en cada endpoint protegido [2].
+El servidor emite JWT HS256 con `sub` (id de usuario), `iss` (`audiomax-api`), `aud` (`audiomax-frontend`) y expiración configurada por `JWT_EXPIRES_IN` (por defecto `1h`). El backend limita algoritmos aceptados a HS256 y valida firma, emisor, destinatario y vencimiento. El JWT no cifra su contenido: no se incluyen contraseñas ni hashes. El frontend guarda la sesión en `sessionStorage`: sobrevive a recargas de la pestaña, se borra al cerrarla, al cerrar sesión, al expirar el token o ante un `401`. Al recargar, el frontend llama a `GET /api/v1/usuarios/{id}` (su propia cuenta) para verificar que el token siga vigente y la cuenta activa. Cerrar sesión no revoca una copia ya emitida; el token sigue siendo válido hasta `exp`, salvo que la cuenta se desactive, porque el middleware consulta la cuenta activa en cada solicitud. OWASP recomienda HTTPS, comprobación de claims del JWT y autorización en cada endpoint protegido [2].
 
-**Controles ya observables:** Helmet; CORS limitado a los orígenes configurados; consultas PostgreSQL parametrizadas; validación de entrada; control de rol en el backend; la propiedad de pedidos se deriva del JWT; `.env` está ignorado por Git. El archivo `.env.example` solo debe contener nombres y marcadores, nunca contraseñas reales, tokens ni claves utilizables.
+**Controles ya observables:** Helmet; CORS limitado a los orígenes configurados; consultas PostgreSQL parametrizadas; validación de entrada; control de rol en el backend; la propiedad de pedidos se deriva del JWT; el rol y el estado `activo` se releen de la base en cada solicitud (un cambio de rol o una desactivación surten efecto de inmediato, aunque el JWT siga vigente); `.env` está ignorado por Git. El archivo `.env.example` solo debe contener nombres y marcadores, nunca contraseñas reales, tokens ni claves utilizables.
 
 **Pendientes antes de exponer el servicio a usuarios reales:** configurar y comprobar HTTPS extremo a extremo en EC2; cambiar la conexión TLS a RDS para verificar el certificado de AWS (la configuración actual usa `rejectUnauthorized: false`); añadir límites de intentos de login/registro y respuestas `429`; revisar si `GET /api/db-check` debe restringirse; y validar que los logs no capturen tokens o datos sensibles. OWASP requiere proteger credenciales y tokens en tránsito mediante HTTPS y controlar el acceso en cada endpoint [2]. CORS no sustituye la autorización.
 
@@ -121,13 +133,13 @@ sequenceDiagram
     participant API as Express API
     participant DB as PostgreSQL RDS
     Cliente->>React: correo y contraseña
-    React->>API: POST /api/auth/login (HTTPS en despliegue)
+    React->>API: POST /api/v1/auth/login (HTTPS en despliegue)
     API->>DB: buscar usuario por correo
     DB-->>API: usuario, hash, rol y estado
     API->>API: bcrypt.compare; firmar JWT HS256
     API-->>React: 200 accessToken, Bearer, expiresIn, usuario
-    React->>React: guardar token en memoria
-    React->>API: GET /api/auth/me + Authorization: Bearer token
+    React->>React: guardar sesión en sessionStorage
+    React->>API: GET /api/v1/usuarios/:id (verificación al recargar) + Authorization: Bearer token
     API->>API: verificar HS256, exp, iss, aud y subject
     API->>DB: comprobar que el usuario existe y está activo
     DB-->>API: perfil permitido
@@ -164,13 +176,13 @@ npm run dev       # desarrollo con reinicio al cambiar archivos
 npm start         # ejecución normal
 ```
 
-Al arrancar, abrir `http://localhost:3000/api/health`, `http://localhost:3000/api/db-check` y `http://localhost:3000/api/docs`. Para la prueba desde la computadora del equipo, usar el host y puerto de EC2 que corresponda. El backend debe estar ejecutándose y la política de red debe permitir el acceso. No publicar contraseñas en comandos, capturas, historial de shell o informes.
+Al arrancar, abrir `http://localhost:3000/api/v1/health`, `http://localhost:3000/api/v1/db-check` y `http://localhost:3000/api/docs`. Para la prueba desde la computadora del equipo, usar el host y puerto de EC2 que corresponda. El backend debe estar ejecutándose y la política de red debe permitir el acceso. No publicar contraseñas en comandos, capturas, historial de shell o informes.
 
-Para obtener una cuenta cliente, usar `POST /api/auth/register` y luego iniciar sesión. No hay endpoint de promoción a administrador; el rol inicial de registro siempre es `cliente`. Las cuentas administrativas deben provisionarse de forma controlada en RDS, sin compartir la clave ni incluirla en el repositorio.
+Para obtener una cuenta cliente, usar `POST /api/v1/auth/register`. El registro público siempre asigna `cliente`; un admin puede crear cuentas `vendedor` o `admin` desde el frontend (`/admin/usuarios`) o con `POST /api/v1/usuarios`. La primera cuenta admin debe provisionarse de forma controlada en RDS, sin compartir la clave ni incluirla en el repositorio.
 
 ## Avance y resultados comprobados
 
-**Implementado:** conexión del backend con RDS PostgreSQL; catálogo inicial persistente; registro, login y perfil con JWT; compra con transacción y control de stock; historial propio; listado/cambio de estado de pedidos para admin; CRUD de productos con retiro lógico; frontend React conectado a las rutas principales.
+**Implementado:** conexión del backend con RDS PostgreSQL; catálogo inicial persistente; registro, login y perfil con JWT; tres roles (`cliente`, `vendedor`, `admin`) con autorización por endpoint; CRUD de usuarios (incluida la creación con rol) con desactivación lógica; compra con transacción y control de stock; historial y detalle de pedido; gestión de pedidos e inventario para vendedor/admin; CRUD de productos con retiro lógico; documentación Swagger; frontend React conectado vía Axios con rutas protegidas.
 
 **Probado según la ejecución comunicada por el equipo el 18 de noviembre de 2026:** registro/login/perfil; compra e historial; `npm run test:run` y `npm run build` del frontend; `node --check` del servidor y rutas; prueba de autorización que devolvió HTTP `403` para un cliente en `GET /api/pedidos/admin` y `POST /api/productos`, y eliminó la cuenta temporal al finalizar. Estos son resultados reportados desde la instancia del equipo, no una ejecución contra RDS realizada desde este repositorio documental.
 
@@ -186,9 +198,11 @@ Para obtener una cuenta cliente, usar `POST /api/auth/register` y luego iniciar 
 | Consultar usuario (`GET /api/v1/usuarios/:id`) | Sí | Sí | Sí | `admin` ve cualquiera; otros roles solo su propia cuenta (`403` si cambian el ID) |
 | Modificar usuario (`PATCH /api/v1/usuarios/:id`) | Sí | Sí | Sí | Nombre/correo propio o `admin`; rol y estado `activo` solo `admin` |
 | Desactivar usuario (`DELETE /api/v1/usuarios/:id`) | Sí | Sí | Sí | Borrado lógico (`activo = false`) solo `admin`; impide auto-desactivación (`400`) e invalida el token |
+| Crear usuario (`POST /api/v1/usuarios`) | Sí | Sí | Pendiente | Solo `admin`; valida correo, contraseña 8–72 bytes y rol; `409` si el correo existe |
+| Detalle de pedido (`GET /api/v1/pedidos/:id`) | Sí | Sí | Pendiente | Dueño, vendedor o admin; `403` para pedidos ajenos |
 | Documentación Swagger (`/api/docs`) | Sí | Sí | Sí | Todos los endpoints `/api/v1` documentados y probados con Bearer JWT |
 
-**Pendiente de verificar luego de instalar estos cambios:** abrir `/api/docs` en EC2; descargar `/api/openapi.json`; probar con un JWT de cliente y un JWT admin sin usar credenciales reales en la documentación; comprobar el despliegue HTTPS, el alcance de CORS, el TLS de RDS y la restricción de red; completar la clave primaria exacta de `detalle_pedido`; incorporar DDL/migraciones y datos semilla reproducibles; agregar pruebas automatizadas para las rutas backend; y adjuntar el enlace directo del ERD en Drive con permisos de lectura para el docente.
+**Pendiente de verificar luego de instalar estos cambios:** abrir `/api/docs` en EC2; descargar `/api/openapi.json`; probar con un JWT de cliente y un JWT admin sin usar credenciales reales en la documentación; comprobar el despliegue HTTPS, el alcance de CORS, el TLS de RDS y la restricción de red; agregar pruebas automatizadas para las rutas backend; y comprobar que el docente tenga permiso de lectura en la carpeta de Drive.
 
 ## Referencias
 
@@ -196,3 +210,4 @@ Para obtener una cuenta cliente, usar `POST /api/auth/register` y luego iniciar 
 [2]: https://cheatsheetseries.owasp.org/cheatsheets/REST_Security_Cheat_Sheet.html "OWASP REST Security Cheat Sheet"
 [3]: https://spec.openapis.org/oas/v3.0.3 "OpenAPI Specification 3.0.3"
 [4]: https://www.npmjs.com/package/swagger-ui-express "swagger-ui-express en npm"
+
