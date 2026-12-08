@@ -14,6 +14,8 @@ router.get('/admin', autenticar, exigirRol('admin','vendedor'), async (req, res)
          p.total_clp,
          p.nombre_destinatario,
          p.direccion_entrega,
+         p.modalidad,
+         p.codigo_seguimiento,
          u.email AS usuario,
          COALESCE(
            json_agg(
@@ -46,28 +48,67 @@ router.patch('/:id/estado', autenticar, exigirRol('admin','vendedor'), async (re
   const id = String(req.params.id ?? '');
   const estado = String(req.body?.estado ?? '');
   const estadosPermitidos = ['preparacion', 'despachado', 'entregado'];
+  const seguimientoEnviado = req.body?.codigo_seguimiento;
+  const seguimiento = typeof seguimientoEnviado === 'string' ? seguimientoEnviado.trim() : '';
 
-  if (!/^\d+$/.test(id) || !estadosPermitidos.includes(estado)) {
+  if (!/^\d{1,18}$/.test(id) || !estadosPermitidos.includes(estado)) {
     return res.status(400).json({ error: 'Identificador o estado inválido' });
   }
 
+  if (seguimientoEnviado !== undefined && seguimientoEnviado !== null &&
+      (typeof seguimientoEnviado !== 'string' || seguimiento.length > 60 ||
+       (seguimiento.length > 0 && !/^[A-Za-z0-9._\-\/ ]+$/.test(seguimiento)))) {
+    return res.status(400).json({ error: 'Código de seguimiento inválido' });
+  }
+
+  let cliente;
   try {
-    const resultado = await pool.query(
-      `UPDATE public.pedidos
-       SET estado = $1
-       WHERE id = $2
-       RETURNING id, fecha, estado, total_clp`,
-      [estado, id],
+    cliente = await pool.connect();
+    await cliente.query('BEGIN');
+
+    const actual = await cliente.query(
+      `SELECT modalidad, codigo_seguimiento
+       FROM public.pedidos
+       WHERE id = $1
+       FOR UPDATE`,
+      [id],
     );
 
-    if (resultado.rowCount === 0) {
+    if (actual.rowCount === 0) {
+      await cliente.query('ROLLBACK');
       return res.status(404).json({ error: 'Pedido no encontrado' });
     }
 
+    const { modalidad, codigo_seguimiento: seguimientoActual } = actual.rows[0];
+
+    if (modalidad === 'retiro' && seguimiento) {
+      await cliente.query('ROLLBACK');
+      return res.status(400).json({ error: 'Un pedido de retiro en tienda no tiene código de seguimiento' });
+    }
+
+    const codigoFinal = modalidad === 'despacho' ? (seguimiento || seguimientoActual) : null;
+
+    if (estado === 'despachado' && modalidad === 'despacho' && !codigoFinal) {
+      await cliente.query('ROLLBACK');
+      return res.status(400).json({ error: 'Indica el código de seguimiento para despachar el pedido' });
+    }
+
+    const resultado = await cliente.query(
+      `UPDATE public.pedidos
+       SET estado = $1, codigo_seguimiento = $2
+       WHERE id = $3
+       RETURNING id, fecha, estado, total_clp, modalidad, codigo_seguimiento`,
+      [estado, codigoFinal, id],
+    );
+
+    await cliente.query('COMMIT');
     return res.json({ pedido: resultado.rows[0] });
   } catch (error) {
+    if (cliente) await cliente.query('ROLLBACK').catch(() => {});
     console.error('Error al cambiar estado del pedido:', error.message);
     return res.status(500).json({ error: 'No se pudo actualizar el pedido' });
+  } finally {
+    cliente?.release();
   }
 });
 
@@ -81,6 +122,8 @@ router.get('/mios', autenticar, async (req, res) => {
          p.total_clp,
          p.nombre_destinatario,
          p.direccion_entrega,
+         p.modalidad,
+         p.codigo_seguimiento,
          COALESCE(
            json_agg(
              json_build_object(
@@ -128,6 +171,8 @@ router.get('/:id', autenticar, async (req, res) => {
          p.total_clp,
          p.nombre_destinatario,
          p.direccion_entrega,
+         p.modalidad,
+         p.codigo_seguimiento,
          u.email AS usuario,
          COALESCE(
            json_agg(
@@ -170,8 +215,16 @@ router.get('/:id', autenticar, async (req, res) => {
 
 router.post('/', autenticar, async (req, res) => {
   const nombre = String(req.body?.cliente?.nombre ?? '').trim();
-  const direccion = String(req.body?.cliente?.direccion ?? '').trim();
+  const modalidad = String(req.body?.modalidad ?? 'despacho');
+  const direccionIngresada = String(req.body?.cliente?.direccion ?? '').trim();
   const items = req.body?.items;
+
+  if (!['retiro', 'despacho'].includes(modalidad)) {
+    return res.status(400).json({ error: 'Modalidad de entrega inválida' });
+  }
+
+  // En retiro en tienda no se necesita dirección; se guarda una constante para cumplir NOT NULL.
+  const direccion = modalidad === 'retiro' ? 'Retiro en tienda' : direccionIngresada;
 
   if (
     nombre.length < 1 ||
@@ -268,10 +321,10 @@ router.post('/', autenticar, async (req, res) => {
 
     const resultadoPedido = await cliente.query(
       `INSERT INTO public.pedidos
-         (usuario_id, nombre_destinatario, direccion_entrega, total_clp)
-       VALUES ($1, $2, $3, $4)
-       RETURNING id, fecha, estado`,
-      [req.usuario.id, nombre, direccion, total],
+         (usuario_id, nombre_destinatario, direccion_entrega, modalidad, total_clp)
+       VALUES ($1, $2, $3, $4, $5)
+       RETURNING id, fecha, estado, modalidad, codigo_seguimiento`,
+      [req.usuario.id, nombre, direccion, modalidad, total],
     );
 
     const pedido = resultadoPedido.rows[0];
@@ -306,6 +359,10 @@ router.post('/', autenticar, async (req, res) => {
         id: pedido.id,
         fecha: pedido.fecha,
         estado: pedido.estado,
+        modalidad: pedido.modalidad,
+        codigo_seguimiento: pedido.codigo_seguimiento,
+        direccion_entrega: direccion,
+        nombre_destinatario: nombre,
         total_clp: total,
         lineas,
       },

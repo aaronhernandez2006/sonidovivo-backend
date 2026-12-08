@@ -48,6 +48,33 @@ router.get('/', async (_req, res) => {
   }
 });
 
+// Productos con stock bajo. Umbral por defecto: 5 unidades. Solo personal (admin y vendedor).
+router.get('/criticos', autenticar, exigirRol('admin', 'vendedor'), async (req, res) => {
+  const bruto = req.query.umbral ?? '5';
+
+  if (!/^\d{1,4}$/.test(String(bruto))) {
+    return res.status(400).json({ error: 'El umbral debe ser un entero entre 0 y 9999' });
+  }
+
+  const umbral = Number(bruto);
+
+  try {
+    const resultado = await pool.query(
+      `SELECT codigo, categoria, nombre, marca, modelo,
+              stock, precio_clp, descuento_pct, imagen_url
+       FROM public.productos
+       WHERE activo = TRUE AND stock <= $1
+       ORDER BY stock ASC, codigo`,
+      [umbral],
+    );
+
+    return res.json({ umbral, productos: resultado.rows });
+  } catch (error) {
+    console.error('Error al listar productos críticos:', error.message);
+    return res.status(500).json({ error: 'No se pudieron obtener los productos críticos' });
+  }
+});
+
 router.post('/', autenticar, exigirRol('admin'), async (req, res) => {
   const datos = leerDatos(req.body);
 

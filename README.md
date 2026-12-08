@@ -54,6 +54,8 @@ erDiagram
         bigint total_clp
         varchar(120) nombre_destinatario
         text direccion_entrega
+        varchar(10) modalidad "retiro o despacho"
+        varchar(60) codigo_seguimiento "solo despacho"
     }
     DETALLE_PEDIDO {
         bigint pedido_id PK, FK
@@ -87,6 +89,7 @@ Todas las rutas viven bajo `/api/v1`; los alias antiguos `/api/...` siguen respo
 | `POST /api/v1/productos` | Admin | Crear producto; `201`, `400`, `401`, `403`, `409`. |
 | `PUT /api/v1/productos/{codigo}` | Admin | Actualizar producto; `200`, `400`, `401`, `403`, `404`. |
 | `PATCH /api/v1/productos/{codigo}/stock` | Admin, vendedor | Ajustar inventario. |
+| `GET /api/v1/productos/criticos` | Admin, vendedor | Productos con stock menor o igual al umbral (`?umbral=`, por defecto 5). |
 | `DELETE /api/v1/productos/{codigo}` | Admin | Retiro lógico; `200`, `401`, `403`, `404`. |
 | `POST /api/v1/auth/register` | Público | Registrar cliente (rol asignado en servidor); `201`, `400`, `409`. |
 | `POST /api/v1/auth/login` | Público | Verifica bcrypt y emite JWT; `200`, `401`. |
@@ -96,19 +99,20 @@ Todas las rutas viven bajo `/api/v1`; los alias antiguos `/api/...` siguen respo
 | `GET /api/v1/usuarios/{id}` | Admin o dueño | Admin ve cualquiera; el resto solo su cuenta (`403`). |
 | `PATCH /api/v1/usuarios/{id}` | Admin o dueño | Nombre/correo; rol y `activo` solo admin. |
 | `DELETE /api/v1/usuarios/{id}` | Admin | Desactivación lógica; no permite auto-desactivarse (`400`). |
-| `POST /api/v1/pedidos` | JWT válido | Checkout transaccional; `201` o `409` si no hay stock. |
+| `POST /api/v1/pedidos` | JWT válido | Checkout transaccional con `modalidad` `retiro` o `despacho` (la dirección solo es obligatoria con despacho); `201` o `409` si no hay stock. |
 | `GET /api/v1/pedidos/mios` | JWT válido | “Mis pedidos”; usuario derivado del token. |
 | `GET /api/v1/pedidos/admin` | Admin, vendedor | Panel de pedidos. |
 | `GET /api/v1/pedidos/{id}` | Dueño, admin, vendedor | Detalle con líneas; `400`, `403` (pedido ajeno), `404`. |
-| `PATCH /api/v1/pedidos/{id}/estado` | Admin, vendedor | Cambiar estado a `preparacion`, `despachado` o `entregado`. |
+| `PATCH /api/v1/pedidos/{id}/estado` | Admin, vendedor | Cambiar estado a `preparacion`, `despachado` o `entregado`; despachar un pedido con despacho exige `codigo_seguimiento`. |
+| `GET /api/v1/reportes/ventas` | Admin | Ventas por período (`?desde=&hasta=`, AAAA-MM-DD): resumen, por día, por estado y top de productos. |
 
-**Permisos por rol:** `cliente` compra y consulta sus pedidos; `vendedor` gestiona pedidos e inventario; `admin` además administra productos y usuarios.
+**Permisos por rol:** `cliente` compra y consulta sus pedidos; `vendedor` gestiona pedidos, inventario y ve el stock crítico; `admin` además administra productos y usuarios y consulta los reportes de ventas.
 
 Los recursos protegidos devuelven `401` si falta el token o no es válido y `403` cuando el usuario autenticado no tiene rol suficiente. Las respuestas nunca incluyen `password_hash`. El checkout asigna el pedido al usuario del JWT, no acepta `usuario_id` del cliente. `GET /api/v1/pedidos/mios` filtra por ese mismo usuario, lo que impide consultar pedidos de otra persona cambiando un identificador en la URL.
 
-**Swagger desplegado (EC2; la IP pública cambia al reiniciar el laboratorio):** `http://<IP-pública-backend>:3000/api/docs`  
-**Contrato OpenAPI JSON:** `http://<IP-pública-backend>:3000/api/openapi.json`  
-IP vigente el día de la presentación: `__________` (completar antes de entregar).
+**Swagger desplegado (EC2; la IP pública cambia al reiniciar el laboratorio):** `http://98.87.157.71:3000/api/docs`  
+**Contrato OpenAPI JSON:** `http://98.87.157.71:3000/api/openapi.json`  
+IP vigente el día de la presentación: `98.87.157.71`.
 
 ## Registro, sesión y seguridad
 
@@ -169,6 +173,12 @@ psql "host=<endpoint> dbname=<base> user=<usuario> sslmode=require" -f db/seed.s
 
 `psql` pide la contraseña de forma interactiva; no se escribe en el comando.
 
+Si la base ya existía con el esquema anterior (sin `modalidad` ni `codigo_seguimiento` en `pedidos`), aplicar una sola vez, o las veces que haga falta porque es idempotente:
+
+```bash
+psql "host=<endpoint> dbname=<base> user=<usuario> sslmode=require" -f db/migracion_modalidad_seguimiento.sql
+```
+
 Completen el archivo local `.env` con `PORT`, `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `JWT_SECRET`, `JWT_EXPIRES_IN` y `CORS_ORIGINS`. `CORS_ORIGINS` admite una lista de orígenes separados por coma, por ejemplo el origen local de Vite y el dominio desplegado. `JWT_SECRET` debe tener al menos 64 caracteres aleatorios. Generen el valor en la instancia, no lo publiquen ni lo peguen en el chat. `.env` está ignorado por Git; nunca hagan `git add .env`.
 
 ```bash
@@ -198,8 +208,8 @@ Para obtener una cuenta cliente, usar `POST /api/v1/auth/register`. El registro 
 | Consultar usuario (`GET /api/v1/usuarios/:id`) | Sí | Sí | Sí | `admin` ve cualquiera; otros roles solo su propia cuenta (`403` si cambian el ID) |
 | Modificar usuario (`PATCH /api/v1/usuarios/:id`) | Sí | Sí | Sí | Nombre/correo propio o `admin`; rol y estado `activo` solo `admin` |
 | Desactivar usuario (`DELETE /api/v1/usuarios/:id`) | Sí | Sí | Sí | Borrado lógico (`activo = false`) solo `admin`; impide auto-desactivación (`400`) e invalida el token |
-| Crear usuario (`POST /api/v1/usuarios`) | Sí | Sí | Pendiente | Solo `admin`; valida correo, contraseña 8–72 bytes y rol; `409` si el correo existe |
-| Detalle de pedido (`GET /api/v1/pedidos/:id`) | Sí | Sí | Pendiente | Dueño, vendedor o admin; `403` para pedidos ajenos |
+| Crear usuario (`POST /api/v1/usuarios`) | Sí | Sí | Si | Solo `admin`; valida correo, contraseña 8–72 bytes y rol; `409` si el correo existe |
+| Detalle de pedido (`GET /api/v1/pedidos/:id`) | Sí | Sí | Si | Dueño, vendedor o admin; `403` para pedidos ajenos |
 | Documentación Swagger (`/api/docs`) | Sí | Sí | Sí | Todos los endpoints `/api/v1` documentados y probados con Bearer JWT |
 
 **Pendiente de verificar luego de instalar estos cambios:** abrir `/api/docs` en EC2; descargar `/api/openapi.json`; probar con un JWT de cliente y un JWT admin sin usar credenciales reales en la documentación; comprobar el despliegue HTTPS, el alcance de CORS, el TLS de RDS y la restricción de red; agregar pruebas automatizadas para las rutas backend; y comprobar que el docente tenga permiso de lectura en la carpeta de Drive.

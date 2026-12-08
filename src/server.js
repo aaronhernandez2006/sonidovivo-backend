@@ -9,6 +9,7 @@ import authRoutes from './routes/auth.js';
 import pedidosRoutes from './routes/pedidos.js';
 import productosRoutes from './routes/productos.js';
 import usuariosRoutes from './routes/usuarios.js';
+import reportesRoutes from './routes/reportes.js';
 
 const app = express();
 
@@ -76,6 +77,7 @@ app.use('/api/v1/productos', productosRoutes);
 app.use('/api/v1/auth', authRoutes);
 app.use('/api/v1/pedidos', pedidosRoutes);
 app.use('/api/v1/usuarios', usuariosRoutes);
+app.use('/api/v1/reportes', reportesRoutes);
 
 //de compatibilidad temporal
 app.use('/api/productos', productosRoutes);

@@ -35,6 +35,10 @@
     {
       "name": "Usuarios",
       "description": "Gestión de cuentas y roles"
+    },
+    {
+      "name": "Reportes",
+      "description": "Reportes de ventas para administración"
     }
   ],
   "paths": {
@@ -742,7 +746,7 @@
           "Pedidos"
         ],
         "summary": "Cambiar el estado de un pedido",
-        "description": "Roles admin y vendedor. Estados admitidos: preparacion, despachado o entregado.",
+        "description": "Roles admin y vendedor. Estados admitidos: preparacion, despachado o entregado. Para despachar un pedido con modalidad despacho se exige un código de seguimiento (en el cuerpo o ya guardado); los pedidos de retiro no lo llevan.",
         "security": [
           {
             "bearerAuth": []
@@ -767,6 +771,11 @@
                       "despachado",
                       "entregado"
                     ]
+                  },
+                  "codigo_seguimiento": {
+                    "type": "string",
+                    "maxLength": 60,
+                    "description": "Letras, números, espacio y . _ - /"
                   }
                 },
                 "required": [
@@ -774,7 +783,8 @@
                 ]
               },
               "example": {
-                "estado": "despachado"
+                "estado": "despachado",
+                "codigo_seguimiento": "CHX-123456"
               }
             }
           }
@@ -800,14 +810,26 @@
                     "id": 81,
                     "fecha": "2026-01-15T15:30:00.000Z",
                     "estado": "despachado",
-                    "total_clp": 15900
+                    "total_clp": 15900,
+                    "modalidad": "despacho",
+                    "codigo_seguimiento": "CHX-123456"
                   }
                 }
               }
             }
           },
           "400": {
-            "$ref": "#/components/responses/BadRequest"
+            "description": "Identificador, estado o código inválido; falta el código de seguimiento al despachar; o se envió código a un pedido de retiro",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "Indica el código de seguimiento para despachar el pedido"
+                }
+              }
+            }
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -1262,6 +1284,187 @@
         },
         "operationId": "getApiPedidosId"
       }
+    },
+    "/api/v1/productos/criticos": {
+      "get": {
+        "tags": [
+          "Productos"
+        ],
+        "summary": "Productos con stock crítico",
+        "description": "Roles admin y vendedor. Lista los productos activos con stock menor o igual al umbral (por defecto 5), del menor al mayor stock.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "umbral",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9999,
+              "default": 5
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Productos críticos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "umbral": {
+                      "type": "integer"
+                    },
+                    "productos": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Producto"
+                      }
+                    }
+                  },
+                  "required": [
+                    "umbral",
+                    "productos"
+                  ]
+                },
+                "example": {
+                  "umbral": 5,
+                  "productos": [
+                    {
+                      "codigo": "BAT-001",
+                      "categoria": "Percusión",
+                      "nombre": "Batería ejemplo",
+                      "stock": 0,
+                      "precio_clp": 300000,
+                      "descuento_pct": 0
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        },
+        "operationId": "getApiProductosCriticos"
+      }
+    },
+    "/api/v1/reportes/ventas": {
+      "get": {
+        "tags": [
+          "Reportes"
+        ],
+        "summary": "Reporte de ventas por período",
+        "description": "Solo administrador. Agrupa los pedidos persistidos por día (hora de Chile) y por estado, y entrega los cinco productos más vendidos. Sin parámetros usa los últimos 30 días; el período máximo es de 366 días.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "desde",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "example": "2026-12-01"
+          },
+          {
+            "name": "hasta",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "example": "2026-12-31"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Reporte",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReporteVentas"
+                },
+                "example": {
+                  "desde": "2026-12-01",
+                  "hasta": "2026-12-31",
+                  "resumen": {
+                    "pedidos": 3,
+                    "unidades": 9,
+                    "total_clp": 170000,
+                    "ticket_promedio_clp": 56667
+                  },
+                  "por_dia": [
+                    {
+                      "fecha": "2026-12-01",
+                      "pedidos": 2,
+                      "total_clp": 150000
+                    }
+                  ],
+                  "por_estado": [
+                    {
+                      "estado": "preparacion",
+                      "pedidos": 2,
+                      "total_clp": 70000
+                    }
+                  ],
+                  "top_productos": [
+                    {
+                      "codigo": "MIC-001",
+                      "nombre": "Micrófono",
+                      "unidades": 7,
+                      "total_clp": 70000
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Fechas inválidas, rango invertido o período superior a 366 días",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "Las fechas deben tener el formato AAAA-MM-DD"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        },
+        "operationId": "getApiReportesVentas"
+      }
     }
   },
   "components": {
@@ -1358,6 +1561,7 @@
               "$ref": "#/components/schemas/PedidoInput"
             },
             "example": {
+              "modalidad": "despacho",
               "cliente": {
                 "nombre": "Camila Soto",
                 "direccion": "Calle Ficticia 123"
@@ -1672,12 +1876,12 @@
               "direccion": {
                 "type": "string",
                 "minLength": 3,
-                "maxLength": 500
+                "maxLength": 500,
+                "description": "Obligatoria con despacho (3 a 500 caracteres); se ignora con retiro."
               }
             },
             "required": [
-              "nombre",
-              "direccion"
+              "nombre"
             ]
           },
           "items": {
@@ -1702,6 +1906,15 @@
                 "cantidad"
               ]
             }
+          },
+          "modalidad": {
+            "type": "string",
+            "enum": [
+              "retiro",
+              "despacho"
+            ],
+            "default": "despacho",
+            "description": "Con retiro no se necesita dirección (se guarda «Retiro en tienda»). Con despacho la dirección es obligatoria."
           }
         },
         "required": [
@@ -1756,6 +1969,20 @@
           },
           "total_clp": {
             "type": "integer"
+          },
+          "modalidad": {
+            "type": "string",
+            "enum": [
+              "retiro",
+              "despacho"
+            ],
+            "description": "Retiro en tienda o despacho a domicilio."
+          },
+          "codigo_seguimiento": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 60,
+            "description": "Código de seguimiento; solo existe en pedidos con despacho, una vez despachados."
           }
         },
         "required": [
@@ -1778,6 +2005,12 @@
                 "items": {
                   "$ref": "#/components/schemas/LineaPedido"
                 }
+              },
+              "nombre_destinatario": {
+                "type": "string"
+              },
+              "direccion_entrega": {
+                "type": "string"
               }
             },
             "required": [
@@ -1932,6 +2165,104 @@
             ]
           }
         }
+      },
+      "ReporteVentas": {
+        "type": "object",
+        "properties": {
+          "desde": {
+            "type": "string",
+            "format": "date"
+          },
+          "hasta": {
+            "type": "string",
+            "format": "date"
+          },
+          "resumen": {
+            "type": "object",
+            "properties": {
+              "pedidos": {
+                "type": "integer"
+              },
+              "unidades": {
+                "type": "integer"
+              },
+              "total_clp": {
+                "type": "integer"
+              },
+              "ticket_promedio_clp": {
+                "type": "integer"
+              }
+            }
+          },
+          "por_dia": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "fecha": {
+                  "type": "string",
+                  "format": "date"
+                },
+                "pedidos": {
+                  "type": "integer"
+                },
+                "total_clp": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "por_estado": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "estado": {
+                  "type": "string",
+                  "enum": [
+                    "preparacion",
+                    "despachado",
+                    "entregado"
+                  ]
+                },
+                "pedidos": {
+                  "type": "integer"
+                },
+                "total_clp": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "top_productos": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "codigo": {
+                  "type": "string"
+                },
+                "nombre": {
+                  "type": "string"
+                },
+                "unidades": {
+                  "type": "integer"
+                },
+                "total_clp": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "required": [
+          "desde",
+          "hasta",
+          "resumen",
+          "por_dia",
+          "por_estado",
+          "top_productos"
+        ]
       }
     },
     "responses": {
