@@ -85,6 +85,11 @@ Todas las rutas viven bajo `/api/v1`; los alias antiguos `/api/...` siguen respo
 |---|---|---|
 | `GET /api/v1/health` | Público | Disponibilidad del backend. |
 | `GET /api/v1/db-check` | Público (actual) | Diagnóstico de conexión PostgreSQL; revisar su exposición antes de producción. |
+| `POST /api/v1/contacto` | Público | Guarda un mensaje del formulario de contacto (tabla `mensajes_contacto`); `201`, `400`. |
+| `GET /api/v1/categorias` | Público | Categorías con su cantidad de productos activos. |
+| `POST /api/v1/categorias` | Admin | Crear categoría; `201`, `400`, `409` (nombre duplicado). |
+| `PATCH /api/v1/categorias/{id}` | Admin | Renombrar; actualiza los productos asociados; `200`, `404`, `409`. |
+| `DELETE /api/v1/categorias/{id}` | Admin | Eliminar; `409` si tiene productos asociados. |
 | `GET /api/v1/productos` | Público | Catálogo, detalle, búsqueda, categorías y ofertas; solo productos activos. |
 | `POST /api/v1/productos` | Admin | Crear producto; `201`, `400`, `401`, `403`, `409`. |
 | `PUT /api/v1/productos/{codigo}` | Admin | Actualizar producto; `200`, `400`, `401`, `403`, `404`. |
@@ -177,6 +182,7 @@ Si la base ya existía con el esquema anterior (sin `modalidad` ni `codigo_segui
 
 ```bash
 psql "host=<endpoint> dbname=<base> user=<usuario> sslmode=require" -f db/migracion_modalidad_seguimiento.sql
+psql "host=<endpoint> dbname=<base> user=<usuario> sslmode=require" -f db/migracion_categorias_contacto.sql
 ```
 
 Completen el archivo local `.env` con `PORT`, `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `JWT_SECRET`, `JWT_EXPIRES_IN` y `CORS_ORIGINS`. `CORS_ORIGINS` admite una lista de orígenes separados por coma, por ejemplo el origen local de Vite y el dominio desplegado. `JWT_SECRET` debe tener al menos 64 caracteres aleatorios. Generen el valor en la instancia, no lo publiquen ni lo peguen en el chat. `.env` está ignorado por Git; nunca hagan `git add .env`.

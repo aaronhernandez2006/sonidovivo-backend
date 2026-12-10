@@ -12,9 +12,17 @@ CREATE TABLE IF NOT EXISTS public.usuarios (
   CONSTRAINT usuarios_rol_check CHECK (rol IN ('cliente', 'vendedor', 'admin'))
 );
 
+CREATE TABLE IF NOT EXISTS public.categorias (
+  id        bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  nombre    varchar(80) NOT NULL UNIQUE,
+  creado_en timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT categorias_nombre_check CHECK (nombre = btrim(nombre) AND length(nombre) > 0)
+);
+
 CREATE TABLE IF NOT EXISTS public.productos (
   codigo        varchar(30) PRIMARY KEY,
-  categoria     varchar(80) NOT NULL,
+  categoria     varchar(80) NOT NULL
+                REFERENCES public.categorias (nombre) ON UPDATE CASCADE ON DELETE RESTRICT,
   nombre        varchar(160) NOT NULL,
   marca         varchar(100),
   modelo        varchar(100),
@@ -36,9 +44,13 @@ CREATE TABLE IF NOT EXISTS public.pedidos (
   estado              varchar(20) NOT NULL DEFAULT 'preparacion',
   nombre_destinatario varchar(120) NOT NULL,
   direccion_entrega   text NOT NULL,
+  modalidad           varchar(10) NOT NULL DEFAULT 'despacho',
+  codigo_seguimiento  varchar(60),
   total_clp           bigint NOT NULL DEFAULT 0,
   CONSTRAINT pedidos_estado_check CHECK (estado IN ('preparacion', 'despachado', 'entregado')),
-  CONSTRAINT pedidos_total_clp_check CHECK (total_clp >= 0)
+  CONSTRAINT pedidos_total_clp_check CHECK (total_clp >= 0),
+  CONSTRAINT pedidos_modalidad_check CHECK (modalidad IN ('retiro', 'despacho')),
+  CONSTRAINT pedidos_seguimiento_check CHECK (codigo_seguimiento IS NULL OR modalidad = 'despacho')
 );
 
 CREATE TABLE IF NOT EXISTS public.detalle_pedido (
@@ -55,3 +67,13 @@ CREATE TABLE IF NOT EXISTS public.detalle_pedido (
 
 CREATE INDEX IF NOT EXISTS pedidos_usuario_fecha_idx ON public.pedidos (usuario_id, fecha DESC);
 CREATE INDEX IF NOT EXISTS detalle_producto_idx ON public.detalle_pedido (producto_codigo);
+
+CREATE TABLE IF NOT EXISTS public.mensajes_contacto (
+  id        bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  nombre    varchar(120) NOT NULL,
+  email     varchar(254) NOT NULL,
+  asunto    varchar(150) NOT NULL,
+  mensaje   text NOT NULL,
+  creado_en timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT mensajes_contacto_mensaje_check CHECK (length(mensaje) BETWEEN 10 AND 2000)
+);

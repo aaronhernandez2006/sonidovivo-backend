@@ -1,6 +1,11 @@
 -- Catálogo inicial de AudioMax (10 productos). No incluye usuarios ni pedidos.
 -- Uso:  psql "host=... dbname=... user=... sslmode=require" -f db/seed.sql
 
+INSERT INTO public.categorias (nombre) VALUES
+  ('Guitarras'), ('Audio'), ('Baterías'), ('Guitarras Acústicas'), ('Teclados y Pianos'),
+  ('Pedales'), ('Bajos'), ('Accesorios'), ('Amplificadores'), ('Estudio y Grabación')
+ON CONFLICT (nombre) DO NOTHING;
+
 INSERT INTO public.productos (codigo, categoria, nombre, marca, modelo, stock, precio_clp, descuento_pct, imagen_url, activo, creado_en) VALUES ('GTR-001', 'Guitarras', 'Guitarra Eléctrica Stratocaster', 'Fender', 'Player Strat', 5, 450000, 15, '/img/guitarra.jpg', true, '2026-11-18 16:38:55.978568+00') ON CONFLICT (codigo) DO NOTHING;
 INSERT INTO public.productos (codigo, categoria, nombre, marca, modelo, stock, precio_clp, descuento_pct, imagen_url, activo, creado_en) VALUES ('MIC-001', 'Audio', 'Micrófono Wharfedale DM 5.0', 'Wharfedale', 'DM 5.0 PRO', 20, 16990, 0, '/img/micro16.jpg', true, '2026-11-18 16:38:55.978568+00') ON CONFLICT (codigo) DO NOTHING;
 INSERT INTO public.productos (codigo, categoria, nombre, marca, modelo, stock, precio_clp, descuento_pct, imagen_url, activo, creado_en) VALUES ('BAT-001', 'Baterías', 'Batería Electrónica', 'Pearl', 'eRoadshow', 0, 439000, 0, '/img/bateriaelectronica.jpg', true, '2026-11-18 16:38:55.978568+00') ON CONFLICT (codigo) DO NOTHING;

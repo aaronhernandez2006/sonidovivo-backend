@@ -103,6 +103,10 @@ router.post('/', autenticar, exigirRol('admin'), async (req, res) => {
       return res.status(409).json({ error: `Ya existe el producto ${datos.codigo}` });
     }
 
+    if (error.code === '23503') {
+      return res.status(400).json({ error: 'La categoría no existe; créala primero en Categorías' });
+    }
+
     console.error('Error al crear producto:', error.message);
     return res.status(500).json({ error: 'No se pudo crear el producto' });
   }
@@ -136,6 +140,10 @@ router.put('/:codigo', autenticar, exigirRol('admin'), async (req, res) => {
 
     return res.json({ producto: resultado.rows[0] });
   } catch (error) {
+    if (error.code === '23503') {
+      return res.status(400).json({ error: 'La categoría no existe; créala primero en Categorías' });
+    }
+
     console.error('Error al actualizar producto:', error.message);
     return res.status(500).json({ error: 'No se pudo actualizar el producto' });
   }
