@@ -1,12 +1,12 @@
 # AudioMax / Sonido Vivo — Backend
 
-Backend REST para el proyecto académico **Sonido Vivo (AudioMax)** de DSY1104, Desarrollo Fullstack II, 2026. El alcance cubre catálogo, cuentas con tres roles (`cliente`, `vendedor`, `admin`), autenticación JWT, compras con control transaccional de stock, historial y detalle de pedidos, y herramientas administrativas de productos, inventario, pedidos y usuarios.
+Backend REST para el proyecto académico **Sonido Vivo (AudioMax)** de DSY1104, Desarrollo Fullstack II, 2026. El alcance cubre catálogo, cuentas con tres roles (`cliente`, `vendedor`, `admin`), autenticación JWT, compras con control transaccional de stock, historial y detalle de pedidos, y herramientas administrativas de productos, inventario, pedidos, usuarios, categorías gestionables, retiro en tienda o despacho con código de seguimiento, stock crítico, reportes de ventas y un formulario de contacto.
 
 **Equipo:** Los Androides — Cristóbal Aguilera, Franco Fuentealba Arce y Aaron Hernández.
 **Sección:** 005D
 **Frontend:** [FullstackReact](https://github.com/FrancoFuentealba/FullstackReact).
 **Repositorio backend:** [sonidovivo-backend](https://github.com/aaronhernandez2006/sonidovivo-backend).
-**Documentos (ERS, ERD, manual, integración):** [carpeta Drive](https://drive.google.com/drive/folders/1_5g77gu0gb3D_mR7W476sDRTItrswFoy?usp=drive_link)
+**Documentos (ERS, ERD, manual de usuario, cobertura del testing)** [carpeta Drive](https://drive.google.com/drive/folders/1_5g77gu0gb3D_mR7W476sDRTItrswFoy?usp=drive_link)
 
 ## Arquitectura y decisiones
 
@@ -15,6 +15,8 @@ Se eligió **Node.js con Express** para reutilizar JavaScript en cliente y servi
 `src/server.js` configura Express, Helmet, CORS, JSON, documentación y montaje de rutas. Los módulos `src/routes/` reciben HTTP, validan la entrada, consultan servicios de datos y forman las respuestas. `src/config/db.js` administra el pool de PostgreSQL. `src/routes/auth.js` centraliza registro, emisión/verificación JWT y autorización por rol; `src/routes/pedidos.js` implementa compra e historial; `src/routes/productos.js` implementa catálogo y CRUD. La lógica de la compra y la actualización de inventario se ejecutan en una transacción SQL.
 
 ### Modelo de datos
+
+Además de esas cuatro entidades, el modelo incluye `categorias` (nombre único; `productos.categoria` la referencia con `ON UPDATE CASCADE ON DELETE RESTRICT`) y `mensajes_contacto` (mensajes del formulario público). La tabla `pedidos` guarda la `modalidad` (retiro o despacho) y, para los despachos, el `codigo_seguimiento`. Los cambios sobre una base existente están en `db/migracion_modalidad_seguimiento.sql` y `db/migracion_categorias_contacto.sql`.
 
 El modelo utiliza cuatro entidades principales: `usuarios`, `productos`, `pedidos` y `detalle_pedido`. Los pedidos pertenecen a un usuario; cada pedido contiene líneas de detalle que enlazan el pedido con un producto. El detalle conserva el nombre y el precio unitario aplicado en la compra, para que el historial represente la operación aunque el catálogo cambie después. El total y los descuentos se calculan en el backend a partir del precio y el descuento vigentes en la base, no de valores enviados por el cliente.
 
@@ -127,7 +129,7 @@ Las contraseñas se guardan con `bcryptjs`, usando factor de costo 12 y un lími
 
 El servidor emite JWT HS256 con `sub` (id de usuario), `iss` (`audiomax-api`), `aud` (`audiomax-frontend`) y expiración configurada por `JWT_EXPIRES_IN` (por defecto `1h`). El backend limita algoritmos aceptados a HS256 y valida firma, emisor, destinatario y vencimiento. El JWT no cifra su contenido: no se incluyen contraseñas ni hashes. El frontend guarda la sesión en `sessionStorage`: sobrevive a recargas de la pestaña, se borra al cerrarla, al cerrar sesión, al expirar el token o ante un `401`. Al recargar, el frontend llama a `GET /api/v1/usuarios/{id}` (su propia cuenta) para verificar que el token siga vigente y la cuenta activa. Cerrar sesión no revoca una copia ya emitida; el token sigue siendo válido hasta `exp`, salvo que la cuenta se desactive, porque el middleware consulta la cuenta activa en cada solicitud. OWASP recomienda HTTPS, comprobación de claims del JWT y autorización en cada endpoint protegido [2].
 
-**Controles ya observables:** Helmet; CORS limitado a los orígenes configurados; consultas PostgreSQL parametrizadas; validación de entrada; control de rol en el backend; la propiedad de pedidos se deriva del JWT; el rol y el estado `activo` se releen de la base en cada solicitud (un cambio de rol o una desactivación surten efecto de inmediato, aunque el JWT siga vigente); `.env` está ignorado por Git. El archivo `.env.example` solo debe contener nombres y marcadores, nunca contraseñas reales, tokens ni claves utilizables.
+**Controles ya observables:** Helmet (con `upgrade-insecure-requests` desactivado para poder servir Swagger por HTTP en el laboratorio);
 
 **Pendientes antes de exponer el servicio a usuarios reales:** configurar y comprobar HTTPS extremo a extremo en EC2; cambiar la conexión TLS a RDS para verificar el certificado de AWS (la configuración actual usa `rejectUnauthorized: false`); añadir límites de intentos de login/registro y respuestas `429`; revisar si `GET /api/db-check` debe restringirse; y validar que los logs no capturen tokens o datos sensibles. OWASP requiere proteger credenciales y tokens en tránsito mediante HTTPS y controlar el acceso en cada endpoint [2]. CORS no sustituye la autorización.
 
@@ -145,7 +147,7 @@ sequenceDiagram
     React->>API: POST /api/v1/auth/login (HTTPS en despliegue)
     API->>DB: buscar usuario por correo
     DB-->>API: usuario, hash, rol y estado
-    API->>API: bcrypt.compare; firmar JWT HS256
+    API->>API: bcrypt.compare y firmar JWT HS256
     API-->>React: 200 accessToken, Bearer, expiresIn, usuario
     React->>React: guardar sesión en sessionStorage
     React->>API: GET /api/v1/usuarios/:id (verificación al recargar) + Authorization: Bearer token
@@ -185,7 +187,6 @@ psql "host=<endpoint> dbname=<base> user=<usuario> sslmode=require" -f db/migrac
 psql "host=<endpoint> dbname=<base> user=<usuario> sslmode=require" -f db/migracion_categorias_contacto.sql
 ```
 
-Completen el archivo local `.env` con `PORT`, `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `JWT_SECRET`, `JWT_EXPIRES_IN` y `CORS_ORIGINS`. `CORS_ORIGINS` admite una lista de orígenes separados por coma, por ejemplo el origen local de Vite y el dominio desplegado. `JWT_SECRET` debe tener al menos 64 caracteres aleatorios. Generen el valor en la instancia, no lo publiquen ni lo peguen en el chat. `.env` está ignorado por Git; nunca hagan `git add .env`.
 
 ```bash
 npm run dev       # desarrollo con reinicio al cambiar archivos
@@ -198,7 +199,7 @@ Para obtener una cuenta cliente, usar `POST /api/v1/auth/register`. El registro 
 
 ## Avance y resultados comprobados
 
-**Implementado:** conexión del backend con RDS PostgreSQL; catálogo inicial persistente; registro, login y perfil con JWT; tres roles (`cliente`, `vendedor`, `admin`) con autorización por endpoint; CRUD de usuarios (incluida la creación con rol) con desactivación lógica; compra con transacción y control de stock; historial y detalle de pedido; gestión de pedidos e inventario para vendedor/admin; CRUD de productos con retiro lógico; documentación Swagger; frontend React conectado vía Axios con rutas protegidas.
+**Implementado:** conexión del backend con RDS PostgreSQL; catálogo inicial persistente; registro, login y perfil con JWT; tres roles (`cliente`, `vendedor`, `admin`) con autorización por endpoint; CRUD de usuarios (incluida la creación con rol) con desactivación lógica; compra con transacción y control de stock; historial y detalle de pedido; gestión de pedidos e inventario para vendedor/admin; CRUD de productos con retiro lógico; documentación Swagger; frontend React conectado vía Axios con rutas protegidas. categorías gestionables; retiro o despacho con código de seguimiento; stock crítico; reporte de ventas; formulario de contacto.
 
 **Probado según la ejecución comunicada por el equipo el 18 de noviembre de 2026:** registro/login/perfil; compra e historial; `npm run test:run` y `npm run build` del frontend; `node --check` del servidor y rutas; prueba de autorización que devolvió HTTP `403` para un cliente en `GET /api/pedidos/admin` y `POST /api/productos`, y eliminó la cuenta temporal al finalizar. Estos son resultados reportados desde la instancia del equipo, no una ejecución contra RDS realizada desde este repositorio documental.
 
@@ -217,6 +218,12 @@ Para obtener una cuenta cliente, usar `POST /api/v1/auth/register`. El registro 
 | Crear usuario (`POST /api/v1/usuarios`) | Sí | Sí | Si | Solo `admin`; valida correo, contraseña 8–72 bytes y rol; `409` si el correo existe |
 | Detalle de pedido (`GET /api/v1/pedidos/:id`) | Sí | Sí | Si | Dueño, vendedor o admin; `403` para pedidos ajenos |
 | Documentación Swagger (`/api/docs`) | Sí | Sí | Sí | Todos los endpoints `/api/v1` documentados y probados con Bearer JWT |
+| Retiro o despacho (POST /api/v1/pedidos) | Sí | Sí | Si | Dirección obligatoria solo con despacho; la modalidad queda en el pedido |
+| Código de seguimiento (PATCH /api/v1/pedidos/:id/estado) | Sí | Sí | Pendiente | Obligatorio para despachar un pedido con despacho (400 si falta) |
+| Stock crítico (GET /api/v1/productos/criticos) | Sí | Sí | Si | Admin y vendedor; umbral configurable (por defecto 5) |
+| Reporte de ventas (GET /api/v1/reportes/ventas) | Sí | Sí | Si | Solo admin; por día, por estado y top de productos |
+| Categorías (GET, POST, PATCH y DELETE /api/v1/categorias) | Sí | Sí | Si | Escritura solo admin; 409 al eliminar una con productos activos |
+| Contacto (POST /api/v1/contacto) | Sí | Sí | Si | Público; guarda en `mensajes_contacto` |
 
 **Pendiente de verificar luego de instalar estos cambios:** abrir `/api/docs` en EC2; descargar `/api/openapi.json`; probar con un JWT de cliente y un JWT admin sin usar credenciales reales en la documentación; comprobar el despliegue HTTPS, el alcance de CORS, el TLS de RDS y la restricción de red; agregar pruebas automatizadas para las rutas backend; y comprobar que el docente tenga permiso de lectura en la carpeta de Drive.
 
