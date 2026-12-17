@@ -225,8 +225,6 @@ Para obtener una cuenta cliente, usar `POST /api/v1/auth/register`. El registro 
 | Categorías (GET, POST, PATCH y DELETE /api/v1/categorias) | Sí | Sí | Si | Escritura solo admin; 409 al eliminar una con productos activos |
 | Contacto (POST /api/v1/contacto) | Sí | Sí | Si | Público; guarda en `mensajes_contacto` |
 
-**Pendiente de verificar luego de instalar estos cambios:** abrir `/api/docs` en EC2; descargar `/api/openapi.json`; probar con un JWT de cliente y un JWT admin sin usar credenciales reales en la documentación; comprobar el despliegue HTTPS, el alcance de CORS, el TLS de RDS y la restricción de red; agregar pruebas automatizadas para las rutas backend; y comprobar que el docente tenga permiso de lectura en la carpeta de Drive.
-
 ## Referencias
 
 [1]: https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html "OWASP Password Storage Cheat Sheet"
