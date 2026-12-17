@@ -219,7 +219,7 @@ Para obtener una cuenta cliente, usar `POST /api/v1/auth/register`. El registro 
 | Detalle de pedido (`GET /api/v1/pedidos/:id`) | Sí | Sí | Si | Dueño, vendedor o admin; `403` para pedidos ajenos |
 | Documentación Swagger (`/api/docs`) | Sí | Sí | Sí | Todos los endpoints `/api/v1` documentados y probados con Bearer JWT |
 | Retiro o despacho (POST /api/v1/pedidos) | Sí | Sí | Si | Dirección obligatoria solo con despacho; la modalidad queda en el pedido |
-| Código de seguimiento (PATCH /api/v1/pedidos/:id/estado) | Sí | Sí | Pendiente | Obligatorio para despachar un pedido con despacho (400 si falta) |
+| Código de seguimiento (PATCH /api/v1/pedidos/:id/estado) | Sí | Sí | Si | Obligatorio para despachar un pedido con despacho (400 si falta) |
 | Stock crítico (GET /api/v1/productos/criticos) | Sí | Sí | Si | Admin y vendedor; umbral configurable (por defecto 5) |
 | Reporte de ventas (GET /api/v1/reportes/ventas) | Sí | Sí | Si | Solo admin; por día, por estado y top de productos |
 | Categorías (GET, POST, PATCH y DELETE /api/v1/categorias) | Sí | Sí | Si | Escritura solo admin; 409 al eliminar una con productos activos |
